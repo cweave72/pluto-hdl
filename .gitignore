@@ -1,0 +1,11 @@
+# Vivado project and run output (any depth)
+build/
+.Xil/
+NA/
+vivado*.jou
+vivado*.log
+vivado*.backup.*
+*.str
+
+# Exported build artifacts (bitstream, XSA, reports, logs)
+export/
