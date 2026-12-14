@@ -3,7 +3,8 @@
 # Usage:
 #   vivado -mode batch -source build.tcl -tclargs <project.tcl> [key=value ...] [step ...]
 #
-# Steps: proj synth par. No step runs all three.
+# Steps: proj synth par. proj always recreates the project. synth and par
+#        create it only if it does not exist. No step runs synth and par.
 # Keys:  build_dir=<path>  Vivado project directory. Default: <make directory>/build
 #        stamp=<string>     Time stamp for exported log names. Default: current time.
 #
@@ -43,7 +44,7 @@ proc parse_args {} {
         build_error "project file not found: $project_tcl"
     }
     if {[llength $steps] == 0} {
-        set steps {proj synth par}
+        set steps {synth par}
     }
 }
 
@@ -97,14 +98,14 @@ proc load_project {} {
 }
 
 proc print_options {} {
-    global project_tcl steps proj_name part top srcs xdc ip bd generics jobs
+    global project_tcl steps proj_name part top srcs xdc ip bd generics xdc_vars jobs
     global target_language synth_strategy impl_strategy synth_props impl_props
     global bitstream_props par_to_step build_dir export_dir
 
     log_info "project file     : $project_tcl"
     log_info "steps            : $steps"
     log_info "vivado version   : [version -short]"
-    foreach v {proj_name part top bd generics target_language jobs
+    foreach v {proj_name part top bd generics xdc_vars target_language jobs
                synth_strategy impl_strategy synth_props impl_props
                bitstream_props par_to_step build_dir export_dir} {
         log_info [format "%-16s : %s" $v [set $v]]

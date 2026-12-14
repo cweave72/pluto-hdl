@@ -110,17 +110,7 @@ set_property  -dict {PACKAGE_PIN  M14  IOSTANDARD LVCMOS18} [get_ports pl_gpio4]
 
 set_property  -dict {PACKAGE_PIN  P8   IOSTANDARD LVCMOS18} [get_ports RefClkOut]
 
-#create_clock -name rx_clk -period  16.27 [get_ports rx_clk_in]
-
 # probably gone in 2016.4
-
-#create_clock -name clk_fpga_0 -period 10 [get_pins "i_system_wrapper/system_i/sys_ps7/inst/PS7_i/FCLKCLK[0]"]
-#create_clock -name clk_fpga_1 -period  5 [get_pins "i_system_wrapper/system_i/sys_ps7/inst/PS7_i/FCLKCLK[1]"]
-
-#create_clock -name spi0_clk      -period 40   [get_pins -hier */EMIOSPI0SCLKO]
-
-#set_input_jitter clk_fpga_0 0.3
-#set_input_jitter clk_fpga_1 0.15
 
 #set_property IOSTANDARD LVCMOS18 [get_ports *fixed_io_mio*]
 #set_property SLEW SLOW [get_ports *fixed_io_mio*]
@@ -248,7 +238,3 @@ set_property  -dict {PACKAGE_PIN  P8   IOSTANDARD LVCMOS18} [get_ports RefClkOut
 #set_property PACKAGE_PIN B2 [get_ports ddr_dqs_n[0]]
 #set_property PACKAGE_PIN G2 [get_ports ddr_dqs_p[1]]
 #set_property PACKAGE_PIN F2 [get_ports ddr_dqs_n[1]]
-
-#set_false_path -from [get_pins {i_system_wrapper/system_i/axi_ad9361/inst/i_rx/i_up_adc_common/up_adc_gpio_out_int_reg[0]/C}]
-#set_false_path -from [get_pins {i_system_wrapper/system_i/axi_ad9361/inst/i_tx/i_up_dac_common/up_dac_gpio_out_int_reg[0]/C}]
-

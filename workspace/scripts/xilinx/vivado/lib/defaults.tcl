@@ -5,6 +5,7 @@
 set bd                ""
 set ip                {}
 set generics          {}
+set xdc_vars          {}
 set target_language   VHDL
 set jobs              4
 set synth_strategy    "Vivado Synthesis Defaults"

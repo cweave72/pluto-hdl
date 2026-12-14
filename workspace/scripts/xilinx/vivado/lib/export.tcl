@@ -1,7 +1,6 @@
 # Copy build artifacts and run logs to the export directory.
 # Export layout:
 #   <export_dir>/                 .bit, .xsa or .hdf
-#   <export_dir>/dcp/             post-synthesis and post-route checkpoints
 #   <export_dir>/reports/synth/   synthesis reports
 #   <export_dir>/reports/impl/    implementation reports
 #   <export_dir>/logs/            time-stamped logs
@@ -24,8 +23,6 @@ proc export_all {} {
     export_copy [file join $runs_dir impl_1 *.bit] $export_dir
     export_copy [file join $build_dir $proj_name.xsa] $export_dir
     export_copy [file join $build_dir $proj_name.hdf] $export_dir
-    export_copy [file join $runs_dir synth_1 *.dcp] [file join $export_dir dcp]
-    export_copy [file join $runs_dir impl_1 *_routed.dcp] [file join $export_dir dcp]
     export_copy [file join $runs_dir synth_1 *.rpt] [file join $export_dir reports synth]
     export_copy [file join $runs_dir impl_1 *.rpt] [file join $export_dir reports impl]
 

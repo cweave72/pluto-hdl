@@ -1,0 +1,6 @@
+[submodule "deps/common-vhdl"]
+	path = deps/common-vhdl
+	url = https://github.com/cweave72/common-vhdl
+[submodule "deps/cocotb-utils"]
+	path = deps/cocotb-utils
+	url = https://github.com/cweave72/cocotb-utils

@@ -12,7 +12,7 @@
 #                    Default: settings64.sh found next to the vivado on PATH.
 #   BUILD_DIR        Vivado project directory. Default: <make directory>/build
 #
-# Targets: proj synth par all gui clean distclean help
+# Targets: proj synth par all scratch gui clean distclean help
 
 ifndef PROJECT_TCL
 $(error PROJECT_TCL is not set)
@@ -58,17 +58,20 @@ define run_vivado
    exit $$rc; }
 endef
 
-.PHONY: all proj synth par gui clean distclean help
+.PHONY: all scratch proj synth par gui clean distclean help
 
 define HELP_TEXT
 Vivado project build. Run make from the workspace project directory.
 
 Targets:
-  proj       Create the Vivado project in $$(BUILD_DIR).
+  proj       Always recreate the Vivado project in $$(BUILD_DIR).
   synth      Synthesize. Create the project first if it does not exist.
   par        Implement to bitstream. Write the XSA (or HDF) and copy
              artifacts and logs to the export directory.
-  all        Run proj, synth and par in one Vivado session.
+  all        Run synth and par in one Vivado session. Create the project
+             only if it does not exist. Use make clean all to rebuild it.
+  scratch    Remove the Vivado project, then run proj, synth and par.
+             Same result as make clean proj synth par.
   gui        Open the generated project in the Vivado GUI.
   clean      Remove the Vivado project. Keep exported artifacts.
   distclean  Remove the Vivado project and the exported artifacts.
@@ -88,7 +91,7 @@ Examples:
   make gui
   make distclean
 
-Output: export/<proj_name>/ holds .bit, .xsa or .hdf, dcp/, reports/ and
+Output: export/<proj_name>/ holds .bit, .xsa or .hdf, reports/ and
 logs/. Log names start with a time stamp.
 endef
 export HELP_TEXT
@@ -97,7 +100,11 @@ help:
 	@echo "$$HELP_TEXT"
 
 all:
-	$(call run_vivado,proj synth par,all)
+	$(call run_vivado,synth par,all)
+
+scratch:
+	$(MAKE) clean
+	$(call run_vivado,proj synth par,scratch)
 
 proj:
 	$(call run_vivado,proj,proj)
