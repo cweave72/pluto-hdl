@@ -5,18 +5,33 @@
 --
 -- Description: Top-level for pluto demonstration project.
 --
+-- PS M01_AXI connects to AXI4Lite_toWB. The bridge drives three Wishbone
+-- peripherals. Each peripheral has a 64 KB window.
+--   0x40000000  WbIrqCtrl      Interrupt controller.
+--   0x40010000  WbReg32        Test registers.
+--   0x40020000  Wb_AD9361_v010 AD9361 interface.
+--
+-- Interrupts: WbReg32 Irq_o is IRQ 1 of WbIrqCtrl. The Irq_out of WbIrqCtrl
+-- drives PS IRQ_F2P(0).
+--
 --------------------------------------------------------------------------------
 -- Revision history    :
 -- 11-13-2026 : cdw
 -- Initial coding.
+-- 12-21-2026 : cdw
+-- Use AXI4Lite_toWB and Wb_AD9361_v010. Add WbReg32 and WbIrqCtrl.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
+use ieee.numeric_std.all;
 
 library work;
 use work.Utils_v010_P.all;
-use work.AXI4Lite_bridge_CMP.all;
-use work.AD9361_v010_CMP.all;
+use work.AXI4Lite_toWB_P.all;
+use work.AXI4Lite_toWB_CMP.all;
+use work.WbReg32_CMP.all;
+use work.WbIrqCtrl_CMP.all;
+use work.Wb_AD9361_v010_CMP.all;
 
 entity pluto_demo_top is
     generic(
@@ -48,30 +63,7 @@ entity pluto_demo_top is
         pl_gpio0         : inout std_logic;
         pl_gpio1         : inout std_logic;
         pl_gpio2         : inout std_logic;
-        pl_gpio3         : inout std_logic;
-        -- Zynq PS DDR interface
-        DDR_addr         : inout std_logic_vector(14 downto 0);
-        DDR_ba           : inout std_logic_vector(2 downto 0);
-        DDR_cas_n        : inout std_logic;
-        DDR_ck_n         : inout std_logic;
-        DDR_ck_p         : inout std_logic;
-        DDR_cke          : inout std_logic;
-        DDR_cs_n         : inout std_logic;
-        DDR_dm           : inout std_logic_vector(1 downto 0);
-        DDR_dq           : inout std_logic_vector(15 downto 0);
-        DDR_dqs_n        : inout std_logic_vector(1 downto 0);
-        DDR_dqs_p        : inout std_logic_vector(1 downto 0);
-        DDR_odt          : inout std_logic;
-        DDR_ras_n        : inout std_logic;
-        DDR_reset_n      : inout std_logic;
-        DDR_we_n         : inout std_logic;
-        -- Zynq PS fixed I/O
-        FIXED_IO_ddr_vrn  : inout std_logic;
-        FIXED_IO_ddr_vrp  : inout std_logic;
-        FIXED_IO_mio      : inout std_logic_vector(31 downto 0);
-        FIXED_IO_ps_clk   : inout std_logic;
-        FIXED_IO_ps_porb  : inout std_logic;
-        FIXED_IO_ps_srstb : inout std_logic
+        pl_gpio3         : inout std_logic
     );
 end entity;
 
@@ -104,22 +96,46 @@ architecture rtl of pluto_demo_top is
     signal M_AXI_rvalid  : std_logic;
     signal M_AXI_rready  : std_logic;
 
-    -- Peripheral bus from the AXI4-Lite bridge.
-    -- Peripheral index i has base address 0x40000000 + i * 0x10000.
-    constant NUM_PERIPHS   : integer := 1;
+    -- Wishbone peripherals behind the AXI4-Lite bridge.
+    constant NUM_PERIPHS    : integer := 3;
+    constant ADDR_WIDTH     : integer := 16;
 
-    constant PERIPH_AD9361 : integer := 0; -- Base address 0x40000000.
+    constant PERIPH_IRQCTRL : integer := 0;
+    constant PERIPH_REG     : integer := 1;
+    constant PERIPH_AD9361  : integer := 2;
 
-    signal Wr_Strb       : std_logic_vector(NUM_PERIPHS-1 downto 0);
-    signal Wr_Addr       : std_logic_vector(13 downto 0);
-    signal Wr_Data       : std_logic_vector(31 downto 0);
-    signal Wr_Ack        : std_logic_vector(NUM_PERIPHS-1 downto 0);
-    signal Wr_Err        : std_logic_vector(NUM_PERIPHS-1 downto 0);
-    signal Rd_Strb       : std_logic_vector(NUM_PERIPHS-1 downto 0);
-    signal Rd_Addr       : std_logic_vector(13 downto 0);
-    signal Rd_Data       : WordArray_type(NUM_PERIPHS-1 downto 0);
-    signal Rd_DataValid  : std_logic_vector(NUM_PERIPHS-1 downto 0);
-    signal Rd_Err        : std_logic_vector(NUM_PERIPHS-1 downto 0);
+    constant PERIPHS : WbPeriphArray_t(0 to NUM_PERIPHS-1) := (
+        PERIPH_IRQCTRL => (base_addr => x"40000000", size => 16#10000#),
+        PERIPH_REG     => (base_addr => x"40010000", size => 16#10000#),
+        PERIPH_AD9361  => (base_addr => x"40020000", size => 16#10000#));
+
+    signal Wb_Cyc        : std_logic_vector(NUM_PERIPHS-1 downto 0);
+    signal Wb_Stb        : std_logic_vector(NUM_PERIPHS-1 downto 0);
+    signal Wb_We         : std_logic;
+    signal Wb_Adr        : std_logic_vector(ADDR_WIDTH-1 downto 0);
+    signal Wb_WrData     : std_logic_vector(31 downto 0);
+    signal Wb_Sel        : std_logic_vector(3 downto 0);
+    signal Wb_Ack        : std_logic_vector(NUM_PERIPHS-1 downto 0);
+    signal Wb_Err        : std_logic_vector(NUM_PERIPHS-1 downto 0);
+    signal Wb_RdData     : WordArray_type(NUM_PERIPHS-1 downto 0);
+    signal Bus_Err       : std_logic;
+
+    -- Interrupts. WbReg32 is IRQ 1.
+    constant NUM_IRQS    : integer := 1;
+    constant IRQ_REG     : integer := 1;
+
+    signal Reg_Irq       : std_logic;
+    signal Irq_In        : std_logic_vector(NUM_IRQS downto 1);
+    signal Irq_Out       : std_logic;
+    signal Irq_Num       : std_logic_vector(Utils_numBits(NUM_IRQS)-1 downto 0);
+
+    signal Irq_In_sys : std_logic_vector(0 downto 0);
+
+    -- WbReg32 test registers.
+    signal Reg_BitOut    : std_logic_vector(4 downto 1);
+    signal Reg_Out       : WordArray_type(1 downto 0);
+    signal Reg_In        : WordArray_type(1 downto 0);
+    signal Counter       : unsigned(31 downto 0);
 
     -- AD9361 sample streams. Not connected to anything yet.
     -- The signals the AD9361 block reads have an initial value, because
@@ -190,33 +206,37 @@ begin
     pl_gpio2 <= 'Z';
     pl_gpio3 <= 'Z';
 
+    Irq_In_sys(0) <= Irq_Out;
+
+    -- The PS DDR and fixed I/O pins are dedicated pins. They do not go to
+    -- top-level ports.
     U_system_wrapper: system_wrapper
         port map(
-            DDR_addr          => DDR_addr,
-            DDR_ba            => DDR_ba,
-            DDR_cas_n         => DDR_cas_n,
-            DDR_ck_n          => DDR_ck_n,
-            DDR_ck_p          => DDR_ck_p,
-            DDR_cke           => DDR_cke,
-            DDR_cs_n          => DDR_cs_n,
-            DDR_dm            => DDR_dm,
-            DDR_dq            => DDR_dq,
-            DDR_dqs_n         => DDR_dqs_n,
-            DDR_dqs_p         => DDR_dqs_p,
-            DDR_odt           => DDR_odt,
-            DDR_ras_n         => DDR_ras_n,
-            DDR_reset_n       => DDR_reset_n,
-            DDR_we_n          => DDR_we_n,
+            DDR_addr          => open,
+            DDR_ba            => open,
+            DDR_cas_n         => open,
+            DDR_ck_n          => open,
+            DDR_ck_p          => open,
+            DDR_cke           => open,
+            DDR_cs_n          => open,
+            DDR_dm            => open,
+            DDR_dq            => open,
+            DDR_dqs_n         => open,
+            DDR_dqs_p         => open,
+            DDR_odt           => open,
+            DDR_ras_n         => open,
+            DDR_reset_n       => open,
+            DDR_we_n          => open,
             FCLK_CLK0         => Clk,
             FCLK_RESET0_N     => Reset_n,
             FCLK_RESET1_N     => open,
-            FIXED_IO_ddr_vrn  => FIXED_IO_ddr_vrn,
-            FIXED_IO_ddr_vrp  => FIXED_IO_ddr_vrp,
-            FIXED_IO_mio      => FIXED_IO_mio,
-            FIXED_IO_ps_clk   => FIXED_IO_ps_clk,
-            FIXED_IO_ps_porb  => FIXED_IO_ps_porb,
-            FIXED_IO_ps_srstb => FIXED_IO_ps_srstb,
-            Irq_in            => "0",
+            FIXED_IO_ddr_vrn  => open,
+            FIXED_IO_ddr_vrp  => open,
+            FIXED_IO_mio      => open,
+            FIXED_IO_ps_clk   => open,
+            FIXED_IO_ps_porb  => open,
+            FIXED_IO_ps_srstb => open,
+            Irq_in            => Irq_In_sys,
             gpio_rtl_0_tri_o  => PL_Gpio,
             -- Master AXI port.
             M01_AXI_araddr     => M_AXI_araddr,
@@ -240,10 +260,12 @@ begin
             M01_AXI_wvalid(0)  => M_AXI_wvalid
         );
 
-    -- AXI4-Lite bridge: PS M01_AXI -> peripheral bus.
-    U_Bridge: AXI4Lite_bridge
+    -- AXI4-Lite bridge: PS M01_AXI -> Wishbone peripherals.
+    U_Bridge: AXI4Lite_toWB
         generic map(
-            NUM_PERIPHS => NUM_PERIPHS
+            NUM_PERIPHS => NUM_PERIPHS,
+            PERIPHS     => PERIPHS,
+            ADDR_WIDTH  => ADDR_WIDTH
         )
         port map(
             S_AXI_ACLK    => Clk,
@@ -267,26 +289,97 @@ begin
             S_AXI_RRESP   => M_AXI_rresp,
             S_AXI_RVALID  => M_AXI_rvalid,
             S_AXI_RREADY  => M_AXI_rready,
-            -- Peripheral side
-            Wr_Strb       => Wr_Strb,
-            Wr_Addr       => Wr_Addr,
-            Wr_Data       => Wr_Data,
-            Rd_Strb       => Rd_Strb,
-            Rd_Addr       => Rd_Addr,
-            Wr_Ack        => Wr_Ack,
-            Wr_Err        => Wr_Err,
-            Rd_DataValid  => Rd_DataValid,
-            Rd_Err        => Rd_Err,
-            Rd_Data       => Rd_Data
+            -- Wishbone side
+            Cyc_o         => Wb_Cyc,
+            Stb_o         => Wb_Stb,
+            WE_o          => Wb_We,
+            Adr_o         => Wb_Adr,
+            Dat_o         => Wb_WrData,
+            Sel_o         => Wb_Sel,
+            Ack_i         => Wb_Ack,
+            Err_i         => Wb_Err,
+            Dat_i         => Wb_RdData,
+            BusErr        => Bus_Err
         );
 
-    -- AD9361 interface, peripheral 0.
-    U_AD9361: AD9361_v010
+    -- Interrupt controller, peripheral 0.
+    Irq_In(IRQ_REG) <= Reg_Irq;
+
+    U_WbIrqCtrl: WbIrqCtrl
+        generic map(
+            ADDR_WIDTH => ADDR_WIDTH,
+            NUM_IRQS   => NUM_IRQS
+        )
+        port map(
+            Clk      => Clk,
+            Rst_n    => Reset_n,
+            Irq_in   => Irq_In,
+            Irq_out  => Irq_Out,
+            IrqNum_o => Irq_Num,
+            Cyc_i    => Wb_Cyc(PERIPH_IRQCTRL),
+            Stb_i    => Wb_Stb(PERIPH_IRQCTRL),
+            WE_i     => Wb_We,
+            Adr_i    => Wb_Adr,
+            Dat_i    => Wb_WrData,
+            Sel_i    => Wb_Sel,
+            Ack_o    => Wb_Ack(PERIPH_IRQCTRL),
+            Err_o    => Wb_Err(PERIPH_IRQCTRL),
+            Dat_o    => Wb_RdData(PERIPH_IRQCTRL)
+        );
+
+    -- Test registers, peripheral 1.
+    -- RW0 and RW1 hold data. RO0 reads back RW0. RO1 is a free-running counter.
+    Reg_In(0) <= Reg_Out(0);
+    Reg_In(1) <= std_logic_vector(Counter);
+
+    Counter_proc: process (Clk)
+    begin
+        if (rising_edge(Clk)) then
+            if (Reset_n = '0') then
+                Counter <= (others => '0');
+            else
+                Counter <= Counter + 1;
+            end if;
+        end if;
+    end process;
+
+    U_WbReg32: WbReg32
+        generic map(
+            ADDR_WIDTH  => ADDR_WIDTH,
+            NUM_RW_REGS => 2,
+            NUM_R_REGS  => 2,
+            NUM_CTRL    => 4,
+            NUM_IRQS    => 1
+        )
+        port map(
+            Clk          => Clk,
+            Rst_n        => Reset_n,
+            Irq_i        => (others => '0'),
+            Irq_o        => Reg_Irq,
+            Cyc_i        => Wb_Cyc(PERIPH_REG),
+            Stb_i        => Wb_Stb(PERIPH_REG),
+            WE_i         => Wb_We,
+            Adr_i        => Wb_Adr,
+            Dat_i        => Wb_WrData,
+            Sel_i        => Wb_Sel,
+            Ack_o        => Wb_Ack(PERIPH_REG),
+            Err_o        => Wb_Err(PERIPH_REG),
+            Dat_o        => Wb_RdData(PERIPH_REG),
+            BitOut       => Reg_BitOut,
+            RegOut       => Reg_Out,
+            RegIn        => Reg_In,
+            RegOutStrobe => open,
+            RegInStrobe  => open
+        );
+
+    -- AD9361 interface, peripheral 2.
+    U_AD9361: Wb_AD9361_v010
         generic map(
             DATACLK_FREQ_HZ => DATACLK_FREQ_HZ,
             INTERFACE_MODE  => INTERFACE_MODE,
             FPGA_TECHNOLOGY => FPGA_TECHNOLOGY,
-            SPI_CLK_DIV     => SPI_CLK_DIV
+            SPI_CLK_DIV     => SPI_CLK_DIV,
+            ADDR_WIDTH      => ADDR_WIDTH
         )
         port map(
             SysClk           => Clk,
@@ -294,16 +387,15 @@ begin
             Ena              => '1',
             Tx_on            => '0',
             Rx_on            => '0',
-            Wr_Strb          => Wr_Strb(PERIPH_AD9361),
-            Wr_Addr          => Wr_Addr,
-            Wr_Data          => Wr_Data,
-            Wr_Ack           => Wr_Ack(PERIPH_AD9361),
-            Wr_Err           => Wr_Err(PERIPH_AD9361),
-            Rd_Strb          => Rd_Strb(PERIPH_AD9361),
-            Rd_Addr          => Rd_Addr,
-            Rd_Data          => Rd_Data(PERIPH_AD9361),
-            Rd_DataValid     => Rd_DataValid(PERIPH_AD9361),
-            Rd_Err           => Rd_Err(PERIPH_AD9361),
+            Cyc_i            => Wb_Cyc(PERIPH_AD9361),
+            Stb_i            => Wb_Stb(PERIPH_AD9361),
+            WE_i             => Wb_We,
+            Adr_i            => Wb_Adr,
+            Dat_i            => Wb_WrData,
+            Sel_i            => Wb_Sel,
+            Ack_o            => Wb_Ack(PERIPH_AD9361),
+            Err_o            => Wb_Err(PERIPH_AD9361),
+            Dat_o            => Wb_RdData(PERIPH_AD9361),
             M_AXIS_Rx_tvalid => S_Rx_tvalid,
             M_AXIS_Rx_tready => S_Rx_tready,
             M_AXIS_Rx_tdata  => S_Rx_tdata,

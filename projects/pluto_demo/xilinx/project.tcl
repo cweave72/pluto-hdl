@@ -15,10 +15,13 @@ set srcs [list \
     $common/AXIS_Mst/src/AXIS_Mst.vhd \
     $common/AXIS_Slv/src/AXIS_Slv.vhd \
     $common/AXI4Lite_if/src/AXI4Lite_if.vhd \
-    $common/AXI4Lite_bridge/src/AXI4Lite_bridge.vhd \
-    $common/AD9361_v010/src/AD9361_Spi.vhd \
-    $common/AD9361_v010/src/AD9361_Phy_Z7000.vhd \
-    $common/AD9361_v010/src/AD9361_v010.vhd \
+    $common/AXI4Lite_toWB/src/AXI4Lite_toWB_P.vhd \
+    $common/AXI4Lite_toWB/src/AXI4Lite_toWB.vhd \
+    $common/WbReg32/src/WbReg32.vhd \
+    $common/WbIrqCtrl/src/WbIrqCtrl.vhd \
+    $common/Wb_AD9361_v010/src/AD9361_Spi.vhd \
+    $common/Wb_AD9361_v010/src/AD9361_Phy_Z7000.vhd \
+    $common/Wb_AD9361_v010/src/Wb_AD9361_v010.vhd \
     ../src/pluto_demo_top.vhd \
 ]
 
