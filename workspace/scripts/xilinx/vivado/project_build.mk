@@ -91,7 +91,7 @@ Examples:
   make gui
   make distclean
 
-Output: export/<proj_name>/ holds .bit, .xsa or .hdf, reports/ and
+Output: export/<proj_name>/ holds .bit, .bit.bin, .xsa or .hdf, reports/ and
 logs/. Log names start with a time stamp.
 endef
 export HELP_TEXT
