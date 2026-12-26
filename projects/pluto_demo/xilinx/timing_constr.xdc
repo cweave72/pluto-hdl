@@ -65,6 +65,21 @@ set_output_delay -clock TxClk_fwd -max $tx_max [get_ports {P1[*] TxFrame}] -cloc
 set_output_delay -clock TxClk_fwd -min $tx_min [get_ports {P1[*] TxFrame}] -clock_fall -add_delay
 
 ################################################################################
+# Clock domain crossings between SysClk (clk_fpga_0) and the RF clocks. The
+# clocks are asynchronous. Synchronizers and an asynchronous FIFO make each
+# crossing. -datapath_only ignores the clock skew and removes the hold check.
+# The limit is one SysClk period. It keeps the skew between the bits of the
+# Gray-coded FIFO pointers below one period of each clock.
+################################################################################
+set cdc_max_delay 10.0
+set_max_delay -datapath_only $cdc_max_delay \
+    -from [get_clocks clk_fpga_0] \
+    -to [get_clocks -include_generated_clocks DataClk]
+set_max_delay -datapath_only $cdc_max_delay \
+    -from [get_clocks -include_generated_clocks DataClk] \
+    -to [get_clocks clk_fpga_0]
+
+################################################################################
 # Ports with no timing requirement. The data sheet gives no setup or hold for
 # these signals. They are static or slow control signals.
 ################################################################################

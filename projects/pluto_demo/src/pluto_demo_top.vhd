@@ -387,6 +387,7 @@ begin
             Ena              => '1',
             Tx_on            => '0',
             Rx_on            => '0',
+            -- Wb peripheral bus
             Cyc_i            => Wb_Cyc(PERIPH_AD9361),
             Stb_i            => Wb_Stb(PERIPH_AD9361),
             WE_i             => Wb_We,
@@ -396,6 +397,7 @@ begin
             Ack_o            => Wb_Ack(PERIPH_AD9361),
             Err_o            => Wb_Err(PERIPH_AD9361),
             Dat_o            => Wb_RdData(PERIPH_AD9361),
+            -- Sample stream AXIS
             M_AXIS_Rx_tvalid => S_Rx_tvalid,
             M_AXIS_Rx_tready => S_Rx_tready,
             M_AXIS_Rx_tdata  => S_Rx_tdata,
@@ -403,6 +405,7 @@ begin
             S_AXIS_Tx_tready => M_Tx_tready,
             S_AXIS_Tx_tdata  => M_Tx_tdata,
             Tx_Done          => Tx_Done,
+            -- RFIC interface
             Rfic_Reset_n     => Rfic_Reset_n,
             P0               => P0,
             P1               => P1,
