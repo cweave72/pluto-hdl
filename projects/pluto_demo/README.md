@@ -9,6 +9,9 @@ projects/pluto_demo/
 |-- README.md
 |-- src/
 |   `-- pluto_demo_top.vhd      project HDL
+|-- images/
+|   |-- rx_timing.py            draws the receive timing diagram
+|   `-- rx_timing.svg           receive timing diagram
 `-- xilinx/
     |-- project.tcl             build inputs
     |-- design_constr.xdc       pins and I/O standards
@@ -55,6 +58,22 @@ set generics [list DATACLK_FREQ_HZ=$dataclk_freq_hz]
 ```
 
 `timing_constr.xdc` reads `$DATACLK_FREQ_HZ`. The build writes the `xdc_vars` entries to `build/xdc_vars.xdc`. Vivado reads that file before the other XDC files.
+
+## Receive timing
+
+The AD9363 changes `RX_D` and `RX_FRAME` immediately after each `DATA_CLK` edge. The IDDR cells sample on MMCM output `CLKOUT1`, which has a phase shift of 90 degrees. Each sample edge is then near the middle of the data window.
+
+![Receive timing of the AD9363 and the IDDR](images/rx_timing.svg)
+
+- The rising edge of `CLKOUT1` samples I. The falling edge samples Q.
+- In `SAME_EDGE_PIPELINED` mode, `Q1` and `Q2` change together. I0 and Q0 are available at 40.690 ns.
+- The diagram shows the delays at the FPGA pins, with the skew of `BOARD_SKEW`. The Vivado timing report also includes the delays in the FPGA.
+
+`images/rx_timing.py` calculates the diagram. If you change a delay, `BOARD_SKEW`, the clock rate, or the phase, change the constant in the script and run it:
+
+```
+python3 images/rx_timing.py
+```
 
 ## Source path convention
 

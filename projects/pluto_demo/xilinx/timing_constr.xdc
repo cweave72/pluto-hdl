@@ -28,8 +28,8 @@ set TX_SETUP         1.0
 set TX_HOLD          0.0
 
 # PLACEHOLDER. Conservative allowance for board trace skew between the clock
-# and the data pins, in ns. Replace with values from the board layout.
-set BOARD_SKEW       0.5
+# and the data pins, in ns.
+set BOARD_SKEW       0.15
 
 # Rx: P0 and RxFrame are launched by DataClk.
 # Max = data sheet max delay + skew. Min = data sheet min delay - skew.
