@@ -74,7 +74,6 @@ architecture rtl of pluto_demo_top is
 
     signal Clk     : std_logic;
     signal Reset_n : std_logic;
-    signal PL_Gpio : std_logic_vector(5 downto 0);
 
     signal M_AXI_awaddr  : std_logic_vector(31 downto 0);
     signal M_AXI_awprot  : std_logic_vector(2 downto 0);
@@ -121,8 +120,10 @@ architecture rtl of pluto_demo_top is
     signal Bus_Err       : std_logic;
 
     -- Interrupts. WbReg32 is IRQ 1.
-    constant NUM_IRQS    : integer := 1;
+    constant NUM_IRQS    : integer := 3;
     constant IRQ_REG     : integer := 1;
+    constant IRQ_MM2S    : integer := 2;
+    constant IRQ_S2MM    : integer := 3;
 
     signal Reg_Irq       : std_logic;
     signal Irq_In        : std_logic_vector(NUM_IRQS downto 1);
@@ -146,7 +147,10 @@ architecture rtl of pluto_demo_top is
     signal M_Tx_tvalid     : std_logic := '0';
     signal M_Tx_tready     : std_logic;
     signal M_Tx_tdata      : std_logic_vector(31 downto 0) := (others => '0');
-    signal Tx_Done       : std_logic;
+    signal Tx_Done         : std_logic;
+
+    signal mm2s_introut : std_logic;
+    signal s2mm_introut : std_logic;
 
     component system_wrapper is
     port (
@@ -194,7 +198,28 @@ architecture rtl of pluto_demo_top is
         M01_AXI_wready    : in STD_LOGIC_VECTOR ( 0 to 0 );
         M01_AXI_wstrb     : out STD_LOGIC_VECTOR ( 3 downto 0 );
         M01_AXI_wvalid    : out STD_LOGIC_VECTOR ( 0 to 0 );
-        gpio_rtl_0_tri_o  : out STD_LOGIC_VECTOR ( 5 downto 0 )
+        S_AXIS_S2MM_tdata   : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        S_AXIS_S2MM_tkeep   : IN STD_LOGIC_VECTOR(3 DOWNTO 0);
+        S_AXIS_S2MM_tlast   : IN STD_LOGIC;
+        S_AXIS_S2MM_tready  : OUT STD_LOGIC;
+        S_AXIS_S2MM_tvalid  : IN STD_LOGIC;
+        S_AXIS_STS_tdata    : IN STD_LOGIC_VECTOR(31 DOWNTO 0);
+        S_AXIS_STS_tkeep    : IN STD_LOGIC_VECTOR(3 DOWNTO 0);
+        S_AXIS_STS_tlast    : IN STD_LOGIC;
+        S_AXIS_STS_tready   : OUT STD_LOGIC;
+        S_AXIS_STS_tvalid   : IN STD_LOGIC;
+        mm2s_introut        : OUT STD_LOGIC;
+        s2mm_introut        : OUT STD_LOGIC;
+        M_AXIS_MM2S_tdata   : OUT STD_LOGIC_VECTOR(31 DOWNTO 0);
+        M_AXIS_MM2S_tkeep   : OUT STD_LOGIC_VECTOR(3 DOWNTO 0);
+        M_AXIS_MM2S_tlast   : OUT STD_LOGIC;
+        M_AXIS_MM2S_tready  : IN STD_LOGIC;
+        M_AXIS_MM2S_tvalid  : OUT STD_LOGIC;
+        M_AXIS_CNTRL_tdata  : OUT STD_LOGIC_VECTOR(31 DOWNTO 0);
+        M_AXIS_CNTRL_tkeep  : OUT STD_LOGIC_VECTOR(3 DOWNTO 0);
+        M_AXIS_CNTRL_tlast  : OUT STD_LOGIC;
+        M_AXIS_CNTRL_tready : IN STD_LOGIC;
+        M_AXIS_CNTRL_tvalid : OUT STD_LOGIC
     );
     end component;
 
@@ -237,7 +262,6 @@ begin
             FIXED_IO_ps_porb  => open,
             FIXED_IO_ps_srstb => open,
             Irq_in            => Irq_In_sys,
-            gpio_rtl_0_tri_o  => PL_Gpio,
             -- Master AXI port.
             M01_AXI_araddr     => M_AXI_araddr,
             M01_AXI_arprot     => M_AXI_arprot,
@@ -257,7 +281,30 @@ begin
             M01_AXI_wdata      => M_AXI_wdata,
             M01_AXI_wready(0)  => M_AXI_wready,
             M01_AXI_wstrb      => M_AXI_wstrb,
-            M01_AXI_wvalid(0)  => M_AXI_wvalid
+            M01_AXI_wvalid(0)  => M_AXI_wvalid,
+            -- DMA
+            S_AXIS_S2MM_tdata   => x"00000000",
+            S_AXIS_S2MM_tkeep   => "0000",
+            S_AXIS_S2MM_tlast   => '0',
+            S_AXIS_S2MM_tready  => open,
+            S_AXIS_S2MM_tvalid  => '0',
+            S_AXIS_STS_tdata    => x"00000000",
+            S_AXIS_STS_tkeep    => "0000",
+            S_AXIS_STS_tlast    => '0',
+            S_AXIS_STS_tready   => open,
+            S_AXIS_STS_tvalid   => '0',
+            mm2s_introut        => mm2s_introut,
+            s2mm_introut        => s2mm_introut,
+            M_AXIS_MM2S_tdata   => open,
+            M_AXIS_MM2S_tkeep   => open,
+            M_AXIS_MM2S_tlast   => open,
+            M_AXIS_MM2S_tready  => '0',
+            M_AXIS_MM2S_tvalid  => open,
+            M_AXIS_CNTRL_tdata  => open,
+            M_AXIS_CNTRL_tkeep  => open,
+            M_AXIS_CNTRL_tlast  => open,
+            M_AXIS_CNTRL_tready => '0',
+            M_AXIS_CNTRL_tvalid => open
         );
 
     -- AXI4-Lite bridge: PS M01_AXI -> Wishbone peripherals.
@@ -302,8 +349,11 @@ begin
             BusErr        => Bus_Err
         );
 
-    -- Interrupt controller, peripheral 0.
-    Irq_In(IRQ_REG) <= Reg_Irq;
+    Irq_in <= (
+        IRQ_REG  => Reg_Irq,
+        IRQ_MM2S => mm2s_introut,
+        IRQ_S2MM => s2mm_introut
+    );
 
     U_WbIrqCtrl: WbIrqCtrl
         generic map(
@@ -405,6 +455,12 @@ begin
             S_AXIS_Tx_tready => M_Tx_tready,
             S_AXIS_Tx_tdata  => M_Tx_tdata,
             Tx_Done          => Tx_Done,
+            Rx1_Lmt_High     => open,
+            Rx1_Adc_High     => open,
+            Rx2_Lmt_High     => open,
+            Rx2_Adc_High     => open,
+            Rx_Overflow      => open,
+            Tx_Underflow     => open,
             -- RFIC interface
             Rfic_Reset_n     => Rfic_Reset_n,
             P0               => P0,
