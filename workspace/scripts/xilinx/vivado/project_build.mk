@@ -11,8 +11,11 @@
 #   VIVADO_SETTINGS  Path to settings64.sh. The recipes source it first.
 #                    Default: settings64.sh found next to the vivado on PATH.
 #   BUILD_DIR        Vivado project directory. Default: <make directory>/build
+#   IP_DIR           Directory with one subdirectory for each IP. Each has a Makefile.
+#                    Default: ip next to the xilinx directory of PROJECT_TCL.
+#                    Skipped if it has no Makefile.
 #
-# Targets: proj synth par all scratch gui clean distclean help
+# Targets: ip proj synth par all scratch gui clean distclean help
 
 ifndef PROJECT_TCL
 $(error PROJECT_TCL is not set)
@@ -25,6 +28,7 @@ CORE_DIR    := $(dir $(abspath $(lastword $(MAKEFILE_LIST))))
 PROJECT_TCL := $(abspath $(PROJECT_TCL))
 VIVADO      ?= vivado
 BUILD_DIR   ?= $(CURDIR)/build
+IP_DIR      ?= $(abspath $(dir $(PROJECT_TCL))/../ip)
 STAMP       := $(shell date +%Y%m%d_%H%M%S)
 
 # Find settings64.sh from the vivado on PATH: <install>/bin/vivado -> <install>/settings64.sh
@@ -58,12 +62,18 @@ define run_vivado
    exit $$rc; }
 endef
 
-.PHONY: all scratch proj synth par gui clean distclean help
+.PHONY: all scratch proj synth par gui clean distclean help ip
+
+# Build the IP before the Vivado project reads it.
+ifneq ($(wildcard $(IP_DIR)/Makefile),)
+IP_DEP := ip
+endif
 
 define HELP_TEXT
 Vivado project build. Run make from the workspace project directory.
 
 Targets:
+  ip         Build the IP in $$(IP_DIR). Run first by proj, synth, par, all, scratch.
   proj       Always recreate the Vivado project in $$(BUILD_DIR).
   synth      Synthesize. Create the project first if it does not exist.
   par        Implement to bitstream. Write the XSA (or HDF) and copy
@@ -82,6 +92,7 @@ Variables:
   VIVADO           Vivado command. Default: vivado
   VIVADO_SETTINGS  Path to settings64.sh. Default: found next to vivado on PATH.
   BUILD_DIR        Vivado project directory. Default: <make directory>/build
+  IP_DIR           IP directory. Default: ip next to the xilinx directory.
 
 Examples:
   make proj
@@ -99,20 +110,23 @@ export HELP_TEXT
 help:
 	@echo "$$HELP_TEXT"
 
-all:
+ip:
+	$(MAKE) -C $(IP_DIR)
+
+all: $(IP_DEP)
 	$(call run_vivado,synth par,all)
 
-scratch:
+scratch: $(IP_DEP)
 	$(MAKE) clean
 	$(call run_vivado,proj synth par,scratch)
 
-proj:
+proj: $(IP_DEP)
 	$(call run_vivado,proj,proj)
 
-synth:
+synth: $(IP_DEP)
 	$(call run_vivado,synth,synth)
 
-par:
+par: $(IP_DEP)
 	$(call run_vivado,par,par)
 
 gui:

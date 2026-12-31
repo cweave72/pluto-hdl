@@ -9,3 +9,6 @@ vivado*.backup.*
 
 # Exported build artifacts (bitstream, XSA, reports, logs)
 export/
+
+# Generated Vivado IP. The Makefile in each IP directory builds it.
+projects/*/ip/*/*/

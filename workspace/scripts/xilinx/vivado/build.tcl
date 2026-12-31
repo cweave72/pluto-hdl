@@ -10,6 +10,9 @@
 #
 # See project_build.mk for the Makefile front end.
 
+# Hide the board store warnings. The installed devices do not cover every board.
+set_msg_config -id {Board 49-26} -suppress
+
 set core_dir [file dirname [file normalize [info script]]]
 set repo_dir [file normalize [file join $core_dir .. .. .. ..]]
 
