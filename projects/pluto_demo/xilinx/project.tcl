@@ -25,6 +25,11 @@ set srcs [list \
     ../src/pluto_demo_top.vhd \
 ]
 
+# Vivado IP. Generate each .xci with make in ../ip/<name> first.
+set ip [list \
+    ../ip/ila_0/ila_0/ila_0.xci \
+]
+
 # AD9361 DATA_CLK frequency. Single source for the top-level generic and the
 # timing constraints.
 set dataclk_freq_hz 30720000

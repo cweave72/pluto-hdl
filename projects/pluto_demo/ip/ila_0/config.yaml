@@ -1,0 +1,30 @@
+# Configure ILA properties
+name              : ila_0
+capture_depth     : 4096
+all_probe_same_mu : true
+probe_match_count : 2
+num_probes        : 11
+
+# Probe port widths:
+probe_0:
+    width: 32
+probe_1:
+    width: 1
+probe_2:
+    width: 1
+probe_3:
+    width: 1
+probe_4:
+    width: 32
+probe_5:
+    width: 1
+probe_6:
+    width: 1
+probe_7:
+    width: 1
+probe_8:
+    width: 1
+probe_9:
+    width: 1
+probe_10:
+    width: 1

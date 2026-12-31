@@ -32,6 +32,7 @@ use work.AXI4Lite_toWB_CMP.all;
 use work.WbReg32_CMP.all;
 use work.WbIrqCtrl_CMP.all;
 use work.Wb_AD9361_v010_CMP.all;
+use work.Utils_v010_P.all;
 
 entity pluto_demo_top is
     generic(
@@ -133,10 +134,22 @@ architecture rtl of pluto_demo_top is
     signal Irq_In_sys : std_logic_vector(0 downto 0);
 
     -- WbReg32 test registers.
+    constant NUM_TEST_REGS      : integer := 2;
+    constant TEST_REG_LOOP      : integer := 0;
+    constant TEST_REG_PKTLEN    : integer := 1;
+
+    constant TEST_REG_INIT      : IntArray_type(0 to NUM_TEST_REGS-1) := (
+        TEST_REG_PKTLEN => 2048,
+        others          => 0
+    );
+        
+    constant MAX_PACKET_SIZE : integer := 8000;
     signal Reg_BitOut    : std_logic_vector(4 downto 1);
-    signal Reg_Out       : WordArray_type(1 downto 0);
+    signal Reg_Out       : WordArray_type(NUM_TEST_REGS-1 downto 0);
     signal Reg_In        : WordArray_type(1 downto 0);
     signal Counter       : unsigned(31 downto 0);
+    signal TestPktLen    : unsigned(Utils_numBits(MAX_PACKET_SIZE)-1 downto 0);
+    signal TestTrigger   : std_logic_vector(0 downto 0);
 
     -- AD9361 sample streams. Not connected to anything yet.
     -- The signals the AD9361 block reads have an initial value, because
@@ -151,6 +164,25 @@ architecture rtl of pluto_demo_top is
 
     signal mm2s_introut : std_logic;
     signal s2mm_introut : std_logic;
+
+    signal S_AXIS_S2MM_tdata : std_logic_vector(31 downto 0);
+    signal S_AXIS_S2MM_tlast : std_logic;
+    signal S_AXIS_S2MM_tvalid : std_logic;
+    signal S_AXIS_S2MM_tready : std_logic;
+
+    signal S_AXIS_STS_tdata : std_logic_vector(31 downto 0);
+    signal S_AXIS_STS_tlast : std_logic;
+    signal S_AXIS_STS_tvalid : std_logic;
+    signal S_AXIS_STS_tready : std_logic;
+
+    type State_type is (INIT, PACKET);
+    signal State : State_type;
+    signal StsState : State_type;
+    signal Count : unsigned(Utils_numBits(MAX_PACKET_SIZE)-1 downto 0);
+    signal PacketCount : unsigned(31 downto 0);
+    signal PktLen : unsigned(TestPktLen'range);
+    signal StsCount : unsigned(Utils_numBits(6)-1 downto 0);
+
 
     component system_wrapper is
     port (
@@ -223,6 +255,23 @@ architecture rtl of pluto_demo_top is
     );
     end component;
 
+    component ila_0
+    port (
+        clk    : IN STD_LOGIC;
+        probe0 : IN STD_LOGIC_VECTOR(31 DOWNTO 0); 
+        probe1 : IN STD_LOGIC_VECTOR(0 DOWNTO 0); 
+        probe2 : IN STD_LOGIC_VECTOR(0 DOWNTO 0); 
+        probe3 : IN STD_LOGIC_VECTOR(0 DOWNTO 0); 
+        probe4 : IN STD_LOGIC_VECTOR(31 DOWNTO 0); 
+        probe5 : IN STD_LOGIC_VECTOR(0 DOWNTO 0); 
+        probe6 : IN STD_LOGIC_VECTOR(0 DOWNTO 0); 
+        probe7 : IN STD_LOGIC_VECTOR(0 DOWNTO 0);
+        probe8 : IN STD_LOGIC_VECTOR(0 DOWNTO 0);
+        probe9 : IN STD_LOGIC_VECTOR(0 DOWNTO 0);
+        probe10 : IN STD_LOGIC_VECTOR(0 DOWNTO 0)
+    );
+    end component;
+
 begin
 
     -- Unused GPIO - seems to be dual-purpose, so just disable these.
@@ -283,16 +332,16 @@ begin
             M01_AXI_wstrb      => M_AXI_wstrb,
             M01_AXI_wvalid(0)  => M_AXI_wvalid,
             -- DMA
-            S_AXIS_S2MM_tdata   => x"00000000",
-            S_AXIS_S2MM_tkeep   => "0000",
-            S_AXIS_S2MM_tlast   => '0',
-            S_AXIS_S2MM_tready  => open,
-            S_AXIS_S2MM_tvalid  => '0',
-            S_AXIS_STS_tdata    => x"00000000",
-            S_AXIS_STS_tkeep    => "0000",
-            S_AXIS_STS_tlast    => '0',
-            S_AXIS_STS_tready   => open,
-            S_AXIS_STS_tvalid   => '0',
+            S_AXIS_S2MM_tdata   => S_AXIS_S2MM_tdata,
+            S_AXIS_S2MM_tkeep   => "1111",
+            S_AXIS_S2MM_tlast   => S_AXIS_S2MM_tlast,
+            S_AXIS_S2MM_tready  => S_AXIS_S2MM_tready,
+            S_AXIS_S2MM_tvalid  => S_AXIS_S2MM_tvalid,
+            S_AXIS_STS_tdata    => S_AXIS_STS_tdata,
+            S_AXIS_STS_tkeep    => "1111",
+            S_AXIS_STS_tlast    => S_AXIS_STS_tlast,
+            S_AXIS_STS_tready   => S_AXIS_STS_tready,
+            S_AXIS_STS_tvalid   => S_AXIS_STS_tvalid,
             mm2s_introut        => mm2s_introut,
             s2mm_introut        => s2mm_introut,
             M_AXIS_MM2S_tdata   => open,
@@ -306,6 +355,117 @@ begin
             M_AXIS_CNTRL_tready => '0',
             M_AXIS_CNTRL_tvalid => open
         );
+
+    TestTrigger(0) <= Reg_BitOut(1);
+
+    ILA: ila_0
+    port map(
+        clk    => Clk,
+        probe0 => S_AXIS_S2MM_tdata,
+        probe1 => std_logic_vector'(0 => S_AXIS_S2MM_tvalid),
+        probe2 => std_logic_vector'(0 => S_AXIS_S2MM_tready),
+        probe3 => std_logic_vector'(0 => S_AXIS_S2MM_tlast),
+        probe4 => S_AXIS_STS_tdata, 
+        probe5 => std_logic_vector'(0 => S_AXIS_STS_tvalid),
+        probe6 => std_logic_vector'(0 => S_AXIS_STS_tready),
+        probe7 => std_logic_vector'(0 => S_AXIS_STS_tlast),  
+        probe8 => std_logic_vector'(0 => s2mm_introut),
+        probe9 => std_logic_vector'(0 => Irq_Out),
+        probe10 => TestTrigger
+    );
+
+    DMA_data_proc: process (Clk)
+    begin
+        if (rising_edge(Clk)) then
+            if (Reset_n = '0') then
+                state <= INIT;
+            else
+                case State is
+                    when INIT =>
+                        PktLen             <= TestPktLen;
+                        S_AXIS_S2MM_tdata  <= (others => '0');
+                        S_AXIS_S2MM_tvalid <= '1';
+                        S_AXIS_S2MM_tlast  <= '0';
+                        Count              <= to_unsigned(1, Count'length);
+                        state              <= PACKET;
+
+                    when PACKET =>
+                        if (S_AXIS_S2MM_tready = '1') then
+                            Count <= Count + 1;
+                            S_AXIS_S2MM_tdata <= Utils_resize(std_logic_vector(Count), 32);
+                            S_AXIS_S2MM_tvalid <= '1';
+
+                            if (Count = PktLen-1) then
+                                S_AXIS_S2MM_tlast <= '1';
+                            end if;
+
+                            if (S_AXIS_S2MM_tlast = '1') then
+                                S_AXIS_S2MM_tvalid <= '0';
+                                S_AXIS_S2MM_tlast <= '0';
+                                State <= INIT;
+                            end if;
+                        end if;
+
+                    when others => null;
+                end case;
+
+            end if;
+        end if;
+    end process;
+
+    DMA_sts_proc: process (Clk)
+    begin
+        if (rising_edge(Clk)) then
+            if (Reset_n = '0') then
+                StsState    <= INIT;
+                PacketCount <= (others => '0');
+            else
+                case StsState is
+                    when INIT =>
+                        if (State = INIT) then
+                            StsCount          <= (others => '0');
+                            S_AXIS_STS_tdata  <= x"50000000";
+                            S_AXIS_STS_tvalid <= '1';
+                            S_AXIS_STS_tlast  <= '0';
+                            StsState          <= PACKET;
+                        end if;
+
+                    when PACKET =>
+                        if (S_AXIS_STS_tready = '1') then
+                            StsCount <= StsCount + 1;
+
+                            case to_integer(StsCount) is
+                                when 0 =>
+                                    S_AXIS_STS_tdata <= std_logic_vector(PacketCount);
+                                    S_AXIS_STS_tvalid <= '1';
+                                when 1 =>
+                                    S_AXIS_STS_tdata <= x"aaaaaaaa";
+                                    S_AXIS_STS_tvalid <= '1';
+                                when 2 =>
+                                    S_AXIS_STS_tdata <= x"bbbbbbbb";
+                                    S_AXIS_STS_tvalid <= '1';
+                                when 3 =>
+                                    S_AXIS_STS_tdata <= x"cccccccc";
+                                    S_AXIS_STS_tvalid <= '1';
+                                when 4 =>
+                                    S_AXIS_STS_tdata <= x"dddddddd";
+                                    S_AXIS_STS_tvalid <= '1';
+                                    S_AXIS_STS_tlast <= '1';
+                                when 5 =>
+                                    S_AXIS_STS_tvalid <= '0';
+                                    S_AXIS_STS_tlast <= '0';
+                                    PacketCount <= PacketCount + 1;
+                                    StsState <= INIT;
+                                when others => null;
+                            end case;
+                        end if;
+
+                    when others => null;
+                end case;
+
+            end if;
+        end if;
+    end process;
 
     -- AXI4-Lite bridge: PS M01_AXI -> Wishbone peripherals.
     U_Bridge: AXI4Lite_toWB
@@ -377,10 +537,12 @@ begin
             Dat_o    => Wb_RdData(PERIPH_IRQCTRL)
         );
 
-    -- Test registers, peripheral 1.
+    -- Test registers.
     -- RW0 and RW1 hold data. RO0 reads back RW0. RO1 is a free-running counter.
-    Reg_In(0) <= Reg_Out(0);
+    Reg_In(0) <= Reg_Out(TEST_REG_LOOP);
     Reg_In(1) <= std_logic_vector(Counter);
+
+    TestPktLen <= unsigned(Reg_Out(TEST_REG_PKTLEN)(TestPktLen'range));
 
     Counter_proc: process (Clk)
     begin
@@ -396,10 +558,11 @@ begin
     U_WbReg32: WbReg32
         generic map(
             ADDR_WIDTH  => ADDR_WIDTH,
-            NUM_RW_REGS => 2,
+            NUM_RW_REGS => NUM_TEST_REGS,
             NUM_R_REGS  => 2,
             NUM_CTRL    => 4,
-            NUM_IRQS    => 1
+            NUM_IRQS    => 1,
+            INIT_VALUES => TEST_REG_INIT
         )
         port map(
             Clk          => Clk,
