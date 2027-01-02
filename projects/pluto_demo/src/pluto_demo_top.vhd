@@ -5,14 +5,18 @@
 --
 -- Description: Top-level for pluto demonstration project.
 --
--- PS M01_AXI connects to AXI4Lite_toWB. The bridge drives three Wishbone
+-- PS M01_AXI connects to AXI4Lite_toWB. The bridge drives four Wishbone
 -- peripherals. Each peripheral has a 64 KB window.
 --   0x40000000  WbIrqCtrl      Interrupt controller.
 --   0x40010000  WbReg32        Test registers.
 --   0x40020000  Wb_AD9361_v010 AD9361 interface.
+--   0x40030000  BlockFft       FFT of the RX samples.
 --
 -- Interrupts: WbReg32 Irq_o is IRQ 1 of WbIrqCtrl. The Irq_out of WbIrqCtrl
 -- drives PS IRQ_F2P(0).
+--
+-- Data path: the AD9361 RX stream feeds BlockFft. BlockFft drives the S2MM
+-- data and status streams of the AXI DMA.
 --
 --------------------------------------------------------------------------------
 -- Revision history    :
@@ -20,6 +24,8 @@
 -- Initial coding.
 -- 12-21-2026 : cdw
 -- Use AXI4Lite_toWB and Wb_AD9361_v010. Add WbReg32 and WbIrqCtrl.
+-- 01-01-2027 : cdw
+-- Add BlockFft. Comment out the DMA test code.
 --------------------------------------------------------------------------------
 library ieee;
 use ieee.std_logic_1164.all;
@@ -32,6 +38,7 @@ use work.AXI4Lite_toWB_CMP.all;
 use work.WbReg32_CMP.all;
 use work.WbIrqCtrl_CMP.all;
 use work.Wb_AD9361_v010_CMP.all;
+use work.BlockFft_CMP.all;
 use work.Utils_v010_P.all;
 
 entity pluto_demo_top is
@@ -39,7 +46,8 @@ entity pluto_demo_top is
         DATACLK_FREQ_HZ : integer;
         INTERFACE_MODE  : integer := 0;
         FPGA_TECHNOLOGY : string  := "Z7000";
-        SPI_CLK_DIV     : integer := 9
+        SPI_CLK_DIV     : integer := 9;
+        DMA_LENGTH_WIDTH : integer := 14
     );
     port(
         -- AD9361 physical interface
@@ -97,17 +105,19 @@ architecture rtl of pluto_demo_top is
     signal M_AXI_rready  : std_logic;
 
     -- Wishbone peripherals behind the AXI4-Lite bridge.
-    constant NUM_PERIPHS    : integer := 3;
+    constant NUM_PERIPHS    : integer := 4;
     constant ADDR_WIDTH     : integer := 16;
 
     constant PERIPH_IRQCTRL : integer := 0;
     constant PERIPH_REG     : integer := 1;
     constant PERIPH_AD9361  : integer := 2;
+    constant PERIPH_FFT     : integer := 3;
 
     constant PERIPHS : WbPeriphArray_t(0 to NUM_PERIPHS-1) := (
         PERIPH_IRQCTRL => (base_addr => x"40000000", size => 16#10000#),
         PERIPH_REG     => (base_addr => x"40010000", size => 16#10000#),
-        PERIPH_AD9361  => (base_addr => x"40020000", size => 16#10000#));
+        PERIPH_AD9361  => (base_addr => x"40020000", size => 16#10000#),
+        PERIPH_FFT     => (base_addr => x"40030000", size => 16#10000#));
 
     signal Wb_Cyc        : std_logic_vector(NUM_PERIPHS-1 downto 0);
     signal Wb_Stb        : std_logic_vector(NUM_PERIPHS-1 downto 0);
@@ -151,11 +161,10 @@ architecture rtl of pluto_demo_top is
     signal TestPktLen    : unsigned(Utils_numBits(MAX_PACKET_SIZE)-1 downto 0);
     signal TestTrigger   : std_logic_vector(0 downto 0);
 
-    -- AD9361 sample streams. Not connected to anything yet.
-    -- The signals the AD9361 block reads have an initial value, because
-    -- nothing drives them.
+    -- AD9361 sample streams. The RX stream feeds BlockFft. Nothing drives the TX
+    -- stream. Its inputs thus have an initial value.
     signal S_Rx_tvalid     : std_logic;
-    signal S_Rx_tready     : std_logic := '0';
+    signal S_Rx_tready     : std_logic;
     signal S_Rx_tdata      : std_logic_vector(31 downto 0);
     signal M_Tx_tvalid     : std_logic := '0';
     signal M_Tx_tready     : std_logic;
@@ -175,13 +184,14 @@ architecture rtl of pluto_demo_top is
     signal S_AXIS_STS_tvalid : std_logic;
     signal S_AXIS_STS_tready : std_logic;
 
-    type State_type is (INIT, PACKET);
-    signal State : State_type;
-    signal StsState : State_type;
-    signal Count : unsigned(Utils_numBits(MAX_PACKET_SIZE)-1 downto 0);
-    signal PacketCount : unsigned(31 downto 0);
-    signal PktLen : unsigned(TestPktLen'range);
-    signal StsCount : unsigned(Utils_numBits(6)-1 downto 0);
+    -- DMA test code.
+    --type State_type is (INIT, PACKET);
+    --signal State : State_type;
+    --signal StsState : State_type;
+    --signal Count : unsigned(Utils_numBits(MAX_PACKET_SIZE)-1 downto 0);
+    --signal PacketCount : unsigned(31 downto 0);
+    --signal PktLen : unsigned(TestPktLen'range);
+    --signal StsCount : unsigned(Utils_numBits(6)-1 downto 0);
 
 
     component system_wrapper is
@@ -374,98 +384,99 @@ begin
         probe10 => TestTrigger
     );
 
-    DMA_data_proc: process (Clk)
-    begin
-        if (rising_edge(Clk)) then
-            if (Reset_n = '0') then
-                state <= INIT;
-            else
-                case State is
-                    when INIT =>
-                        PktLen             <= TestPktLen;
-                        S_AXIS_S2MM_tdata  <= (others => '0');
-                        S_AXIS_S2MM_tvalid <= '1';
-                        S_AXIS_S2MM_tlast  <= '0';
-                        Count              <= to_unsigned(1, Count'length);
-                        state              <= PACKET;
+    -- DMA test code. BlockFft now drives the two S2MM streams.
+    --DMA_data_proc: process (Clk)
+    --begin
+    --    if (rising_edge(Clk)) then
+    --        if (Reset_n = '0') then
+    --            state <= INIT;
+    --        else
+    --            case State is
+    --                when INIT =>
+    --                    PktLen             <= TestPktLen;
+    --                    S_AXIS_S2MM_tdata  <= (others => '0');
+    --                    S_AXIS_S2MM_tvalid <= '1';
+    --                    S_AXIS_S2MM_tlast  <= '0';
+    --                    Count              <= to_unsigned(1, Count'length);
+    --                    state              <= PACKET;
 
-                    when PACKET =>
-                        if (S_AXIS_S2MM_tready = '1') then
-                            Count <= Count + 1;
-                            S_AXIS_S2MM_tdata <= Utils_resize(std_logic_vector(Count), 32);
-                            S_AXIS_S2MM_tvalid <= '1';
+    --                when PACKET =>
+    --                    if (S_AXIS_S2MM_tready = '1') then
+    --                        Count <= Count + 1;
+    --                        S_AXIS_S2MM_tdata <= Utils_resize(std_logic_vector(Count), 32);
+    --                        S_AXIS_S2MM_tvalid <= '1';
 
-                            if (Count = PktLen-1) then
-                                S_AXIS_S2MM_tlast <= '1';
-                            end if;
+    --                        if (Count = PktLen-1) then
+    --                            S_AXIS_S2MM_tlast <= '1';
+    --                        end if;
 
-                            if (S_AXIS_S2MM_tlast = '1') then
-                                S_AXIS_S2MM_tvalid <= '0';
-                                S_AXIS_S2MM_tlast <= '0';
-                                State <= INIT;
-                            end if;
-                        end if;
+    --                        if (S_AXIS_S2MM_tlast = '1') then
+    --                            S_AXIS_S2MM_tvalid <= '0';
+    --                            S_AXIS_S2MM_tlast <= '0';
+    --                            State <= INIT;
+    --                        end if;
+    --                    end if;
 
-                    when others => null;
-                end case;
+    --                when others => null;
+    --            end case;
 
-            end if;
-        end if;
-    end process;
+    --        end if;
+    --    end if;
+    --end process;
 
-    DMA_sts_proc: process (Clk)
-    begin
-        if (rising_edge(Clk)) then
-            if (Reset_n = '0') then
-                StsState    <= INIT;
-                PacketCount <= (others => '0');
-            else
-                case StsState is
-                    when INIT =>
-                        if (State = INIT) then
-                            StsCount          <= (others => '0');
-                            S_AXIS_STS_tdata  <= x"50000000";
-                            S_AXIS_STS_tvalid <= '1';
-                            S_AXIS_STS_tlast  <= '0';
-                            StsState          <= PACKET;
-                        end if;
+    --DMA_sts_proc: process (Clk)
+    --begin
+    --    if (rising_edge(Clk)) then
+    --        if (Reset_n = '0') then
+    --            StsState    <= INIT;
+    --            PacketCount <= (others => '0');
+    --        else
+    --            case StsState is
+    --                when INIT =>
+    --                    if (State = INIT) then
+    --                        StsCount          <= (others => '0');
+    --                        S_AXIS_STS_tdata  <= x"50000000";
+    --                        S_AXIS_STS_tvalid <= '1';
+    --                        S_AXIS_STS_tlast  <= '0';
+    --                        StsState          <= PACKET;
+    --                    end if;
 
-                    when PACKET =>
-                        if (S_AXIS_STS_tready = '1') then
-                            StsCount <= StsCount + 1;
+    --                when PACKET =>
+    --                    if (S_AXIS_STS_tready = '1') then
+    --                        StsCount <= StsCount + 1;
 
-                            case to_integer(StsCount) is
-                                when 0 =>
-                                    S_AXIS_STS_tdata <= std_logic_vector(PacketCount);
-                                    S_AXIS_STS_tvalid <= '1';
-                                when 1 =>
-                                    S_AXIS_STS_tdata <= x"aaaaaaaa";
-                                    S_AXIS_STS_tvalid <= '1';
-                                when 2 =>
-                                    S_AXIS_STS_tdata <= x"bbbbbbbb";
-                                    S_AXIS_STS_tvalid <= '1';
-                                when 3 =>
-                                    S_AXIS_STS_tdata <= x"cccccccc";
-                                    S_AXIS_STS_tvalid <= '1';
-                                when 4 =>
-                                    S_AXIS_STS_tdata <= x"dddddddd";
-                                    S_AXIS_STS_tvalid <= '1';
-                                    S_AXIS_STS_tlast <= '1';
-                                when 5 =>
-                                    S_AXIS_STS_tvalid <= '0';
-                                    S_AXIS_STS_tlast <= '0';
-                                    PacketCount <= PacketCount + 1;
-                                    StsState <= INIT;
-                                when others => null;
-                            end case;
-                        end if;
+    --                        case to_integer(StsCount) is
+    --                            when 0 =>
+    --                                S_AXIS_STS_tdata <= std_logic_vector(PacketCount);
+    --                                S_AXIS_STS_tvalid <= '1';
+    --                            when 1 =>
+    --                                S_AXIS_STS_tdata <= x"aaaaaaaa";
+    --                                S_AXIS_STS_tvalid <= '1';
+    --                            when 2 =>
+    --                                S_AXIS_STS_tdata <= x"bbbbbbbb";
+    --                                S_AXIS_STS_tvalid <= '1';
+    --                            when 3 =>
+    --                                S_AXIS_STS_tdata <= x"cccccccc";
+    --                                S_AXIS_STS_tvalid <= '1';
+    --                            when 4 =>
+    --                                S_AXIS_STS_tdata <= x"dddddddd";
+    --                                S_AXIS_STS_tvalid <= '1';
+    --                                S_AXIS_STS_tlast <= '1';
+    --                            when 5 =>
+    --                                S_AXIS_STS_tvalid <= '0';
+    --                                S_AXIS_STS_tlast <= '0';
+    --                                PacketCount <= PacketCount + 1;
+    --                                StsState <= INIT;
+    --                            when others => null;
+    --                        end case;
+    --                    end if;
 
-                    when others => null;
-                end case;
+    --                when others => null;
+    --            end case;
 
-            end if;
-        end if;
-    end process;
+    --        end if;
+    --    end if;
+    --end process;
 
     -- AXI4-Lite bridge: PS M01_AXI -> Wishbone peripherals.
     U_Bridge: AXI4Lite_toWB
@@ -641,6 +652,45 @@ begin
             Ena_AGC          => Ena_AGC,
             CtrlIn           => CtrlIn,
             CtrlOut          => CtrlOut
+        );
+
+    -- FFT of the RX samples, peripheral 3. The RX stream has no backpressure.
+    -- Each word is one sample: Q in [27:16], I in [11:0].
+    S_Rx_tready <= '1';
+
+    U_BlockFft: BlockFft
+        generic map(
+            ADDR_WIDTH       => ADDR_WIDTH,
+            SAMPLE_WIDTH     => 12,
+            DMA_LENGTH_WIDTH => DMA_LENGTH_WIDTH,
+            MAX_FFT_BLK_EXP  => 12
+        )
+        port map(
+            Reset_n      => Reset_n,
+            Clk          => Clk,
+            -- Wb peripheral bus
+            Cyc_i        => Wb_Cyc(PERIPH_FFT),
+            Stb_i        => Wb_Stb(PERIPH_FFT),
+            WE_i         => Wb_We,
+            Adr_i        => Wb_Adr,
+            Dat_i        => Wb_WrData,
+            Sel_i        => Wb_Sel,
+            Ack_o        => Wb_Ack(PERIPH_FFT),
+            Err_o        => Wb_Err(PERIPH_FFT),
+            Dat_o        => Wb_RdData(PERIPH_FFT),
+            -- Sample input.
+            I_in         => S_Rx_tdata(11 downto 0),
+            Q_in         => S_Rx_tdata(27 downto 16),
+            ND           => S_Rx_tvalid,
+            -- DMA S2MM data and status streams.
+            M_Fft_tdata  => S_AXIS_S2MM_tdata,
+            M_Fft_tvalid => S_AXIS_S2MM_tvalid,
+            M_Fft_tready => S_AXIS_S2MM_tready,
+            M_Fft_tlast  => S_AXIS_S2MM_tlast,
+            M_Sts_tdata  => S_AXIS_STS_tdata,
+            M_Sts_tvalid => S_AXIS_STS_tvalid,
+            M_Sts_tready => S_AXIS_STS_tready,
+            M_Sts_tlast  => S_AXIS_STS_tlast
         );
 
 end architecture;

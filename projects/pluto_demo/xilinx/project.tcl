@@ -22,17 +22,23 @@ set srcs [list \
     $common/Wb_AD9361_v010/src/AD9361_Spi.vhd \
     $common/Wb_AD9361_v010/src/AD9361_Phy_Z7000.vhd \
     $common/Wb_AD9361_v010/src/Wb_AD9361_v010.vhd \
+    $common/SampleFramer/src/SampleFramer.vhd \
+    $common/BlockFft/src/BlockFft.vhd \
     ../src/pluto_demo_top.vhd \
 ]
 
 # Vivado IP. Generate each .xci with make in ../ip/<name> first.
 set ip [list \
     ../ip/ila_0/ila_0/ila_0.xci \
+    ../ip/xfft_0/xfft_0/xfft_0.xci \
 ]
 
 # AD9361 DATA_CLK frequency. Single source for the top-level generic and the
 # timing constraints.
 set dataclk_freq_hz 30720000
+
+# DMA Length field width (in axi_dma IP)
+set dma_length_width 15
 
 set xdc {
     design_constr.xdc
@@ -50,6 +56,7 @@ set bd "system_bd.tcl"
 # Top-level generics, NAME=VALUE.
 set generics [list \
     DATACLK_FREQ_HZ=$dataclk_freq_hz \
+    DMA_LENGTH_WIDTH=$dma_length_width \
 ]
 
 # Optional overrides. See workspace/scripts/xilinx/vivado/lib/defaults.tcl.

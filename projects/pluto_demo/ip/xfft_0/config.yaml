@@ -1,0 +1,66 @@
+# FFT IP (xfft 9.1) options. Each key in "options" is a CONFIG property of the IP.
+# All other properties keep the IP default.
+name : xfft_0
+
+options:
+    # Maximum point size N. Values: 8, 16, 32, 64, 128, 256, 512,
+    # 1024, 2048, 4096, 8192, 16384, 32768, 65536.
+    transform_length                      : 4096
+
+    # Values: true, false.
+    # true: the configuration channel sets the point size (NFFT) at run time.
+    # 4096 is then the maximum. false: smaller logic and a higher clock rate.
+    run_time_configurable_transform_length: true
+
+    # Architecture. Values: pipelined_streaming_io, radix_4_burst_io,
+    # radix_2_burst_io, radix_2_lite_burst_io, automatically_select.
+    # radix_2_burst_io uses one butterfly. It stops the input during the transform.
+    implementation_options                : radix_2_burst_io
+
+    # Clock frequency in MHz. Values: integers from 1 to 1000.
+    # The IP uses it to select an architecture and
+    # to calculate latency. It does not guarantee timing.
+    target_clock_frequency                : 100
+
+    # Sample format. Values: fixed_point, floating_point
+    # (IEEE-754 single), native_floating_point.
+    data_format                           : fixed_point
+
+    # Bit growth control. Values: unscaled, scaled, block_floating_point.
+    # block_floating_point: the core selects the scaling for each stage.
+    # The core reports the total shift as the block exponent (BLK_EXP).
+    scaling_options                       : block_floating_point
+
+    # Removal of LSBs after each butterfly. Values: truncation, convergent_rounding.
+    # convergent_rounding prevents a DC bias. It uses more slices and adds latency.
+    rounding_modes                        : convergent_rounding
+
+    # Values: true, false.
+    # Active-low synchronous clear pin. Hold it low for 2 cycles minimum.
+    aresetn                               : true
+
+    # Values: true, false.
+    # true: the core waits on a blocking read of the configuration channel.
+    # Vivado 2025.1 added this behavior (see the xfft_v9_1 changelog).
+    blocking_run_time_configuration       : true
+
+    # Output bin order. Values: bit_reversed_order, natural_order.
+    # natural_order gives bins 0 to N-1 for sequential DMA writes.
+    # It adds an unload phase to each transform.
+    output_ordering                       : natural_order
+
+    # Values: true, false.
+    # Adds the sample index (XK_INDEX) to the data output channel.
+    xk_index                              : true
+
+    # Butterfly adders. Values: use_luts, use_xtremedsp_slices (DSP48).
+    butterfly_type                        : use_xtremedsp_slices
+
+    # Super sample rate (SSR): the number of samples for each clock cycle.
+    # Values: 1, 2, 4, 8, 16, 32, 64.
+    super_sample_rates                    : 1
+
+    # Number of pipeline stages that use block RAM. This applies only to
+    # pipelined_streaming_io. radix_2_burst_io ignores it.
+    # Values: integers. The permitted range depends on the other options.
+    number_of_stages_using_block_ram_for_data_and_phase_factors: 0
